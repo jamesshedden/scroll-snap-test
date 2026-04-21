@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scroll snap sticky — POC</title>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/Observer.min.js"></script>
+<style>
+  :root {
+    --c-hero: #0f172a;
+    --c-hero-ink: #e2e8f0;
+    --c-a: #fde68a;
+    --c-a-ink: #78350f;
+    --c-b: #bfdbfe;
+    --c-b-ink: #1e3a8a;
+    --c-sticky: #111827;
+    --c-sticky-ink: #f9fafb;
+    --c-p1: #f472b6;
+    --c-p2: #34d399;
+    --c-p3: #60a5fa;
+    --c-c: #fecaca;
+    --c-c-ink: #7f1d1d;
+    --c-d: #c7d2fe;
+    --c-d-ink: #312e81;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: ui-sans-serif, system-ui, -apple-system, "Helvetica Neue", sans-serif;
+    line-height: 1.55;
+    color: #0f172a;
+    overscroll-behavior-y: none;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  .hero {
+    min-height: 60vh;
+    min-height: 60dvh;
+    padding: 5rem 1.25rem 3rem;
+    background: var(--c-hero);
+    color: var(--c-hero-ink);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .hero h1 {
+    font-size: clamp(1.875rem, 6vw, 4rem);
+    margin: 0 0 1rem;
+    letter-spacing: -0.02em;
+    line-height: 1.1;
+  }
+  .hero p { max-width: 60ch; margin: 0; opacity: 0.85; font-size: clamp(1rem, 2.5vw, 1.125rem); }
+
+  section.block {
+    padding: 3.5rem 1.25rem;
+  }
+  @media (min-width: 640px) {
+    .hero { padding: 6rem 2rem 4rem; }
+    section.block { padding: 5rem 2rem; }
+  }
+  section.block .inner { max-width: 70ch; margin: 0 auto; }
+  section.block h2 {
+    margin-top: 0;
+    font-size: clamp(1.5rem, 4vw, 2rem);
+    letter-spacing: -0.01em;
+  }
+  section.block p { margin: 0 0 1rem; }
+
+  .block-a { background: var(--c-a); color: var(--c-a-ink); }
+  .block-b { background: var(--c-b); color: var(--c-b-ink); }
+  .block-c { background: var(--c-c); color: var(--c-c-ink); }
+  .block-d { background: var(--c-d); color: var(--c-d-ink); }
+
+  /* Sticky scroll section. ScrollTrigger pins `.sticky-outer` while Observer
+     handles one-panel-per-gesture advancement, so the outer is just a single
+     viewport tall — no 300vh scroll runway needed. */
+  .sticky-outer {
+    position: relative;
+    background: var(--c-sticky);
+    height: 100vh;
+    overflow: hidden;
+    color: var(--c-sticky-ink);
+  }
+  /* Track is a positioning parent for the absolutely-stacked panels. GSAP
+     animates its yPercent to slide between them — no CSS transition here. */
+  .track {
+    position: absolute;
+    inset: 0;
+    will-change: transform;
+  }
+  .panel {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 1.5rem;
+    text-align: center;
+  }
+  .panel-1 { transform: translateY(0%); }
+  .panel-2 { transform: translateY(100%); }
+  .panel-3 { transform: translateY(200%); }
+  .panel h2 {
+    font-size: clamp(2rem, 9vw, 5rem);
+    margin: 0 0 0.75rem;
+    letter-spacing: -0.02em;
+    line-height: 1.05;
+  }
+  .panel p {
+    max-width: 50ch;
+    margin: 0;
+    font-size: clamp(1rem, 2.75vw, 1.125rem);
+    opacity: 0.9;
+  }
+  .panel-1 h2 { color: var(--c-p1); }
+  .panel-2 h2 { color: var(--c-p2); }
+  .panel-3 h2 { color: var(--c-p3); }
+
+  /* Dots indicator */
+  .dots {
+    position: absolute;
+    right: 1rem;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    z-index: 2;
+  }
+  .dots span {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.25);
+    transition: background 250ms ease, transform 250ms ease;
+  }
+  .dots span.active {
+    background: #fff;
+    transform: scale(1.4);
+  }
+  @media (min-width: 640px) {
+    .panel { padding: 2rem; }
+    .dots { right: 2rem; gap: 0.6rem; }
+    .dots span { width: 10px; height: 10px; }
+  }
+
+  /* hint */
+  .hint {
+    position: absolute;
+    left: 1rem;
+    top: 1rem;
+    font-size: 0.7rem;
+    opacity: 0.6;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  @media (min-width: 640px) {
+    .hint { left: 2rem; top: 2rem; font-size: 0.8rem; }
+  }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <h1>Scroll snap — sticky container POC</h1>
+  <p>Scroll down through the page. When you reach the dark section, it will pin and let you swipe one panel at a time. Flicking hard still only advances a single step. Once you've been through all three, the page continues as normal.</p>
+</header>
+
+<section class="block block-a">
+  <div class="inner">
+    <h2>Section one</h2>
+    <p>Lorem ipsum dolor sit amet, consectetur adipiscing elit. Vivamus lacinia odio vitae vestibulum vestibulum. Cras porttitor metus justo, ut fringilla velit fermentum nec. Integer ultrices, nulla ac dapibus malesuada, urna quam tincidunt lorem, sed pharetra turpis urna ac ante.</p>
+    <p>Aenean faucibus nibh et justo cursus id rutrum lorem imperdiet. Nunc ut dui sed odio feugiat sodales. Donec in tortor in lectus iaculis vulputate. Suspendisse potenti. Mauris pellentesque faucibus hendrerit.</p>
+  </div>
+</section>
+
+<section class="block block-b">
+  <div class="inner">
+    <h2>Section two</h2>
+    <p>Phasellus ac elit a augue mattis luctus. Proin vitae sollicitudin nibh. Suspendisse condimentum, neque a volutpat pretium, libero lectus scelerisque neque, non dignissim elit purus nec magna. Curabitur vitae nibh viverra, porttitor diam et, consequat elit.</p>
+    <p>Pellentesque habitant morbi tristique senectus et netus et malesuada fames ac turpis egestas. Ut tristique sapien vel leo sodales, ac placerat sapien rhoncus.</p>
+  </div>
+</section>
+
+<section class="sticky-outer" id="stickyOuter">
+  <div class="hint">Sticky scroll section</div>
+  <div class="dots" id="dots">
+    <span></span><span></span><span></span>
+  </div>
+
+  <div class="track" id="track">
+    <div class="panel panel-1">
+      <h2>Panel one</h2>
+      <p>The parent section is pinned. Scroll down one notch and the whole panel slides up into view — one step per flick.</p>
+    </div>
+    <div class="panel panel-2">
+      <h2>Panel two</h2>
+      <p>No matter how hard you flick, you only advance one panel. The slide completes and locks before another input is accepted.</p>
+    </div>
+    <div class="panel panel-3">
+      <h2>Panel three</h2>
+      <p>Last one. Scroll down once more and the pin releases, letting the page continue normally below.</p>
+    </div>
+  </div>
+</section>
+
+<section class="block block-c">
+  <div class="inner">
+    <h2>Section three</h2>
+    <p>Fusce eu dui at arcu tincidunt vehicula. Cras a lacus in nisi vestibulum convallis. In hac habitasse platea dictumst. Morbi gravida, ipsum vitae venenatis laoreet, neque mi commodo mauris, at posuere sapien neque eget augue.</p>
+    <p>Etiam sit amet lacus quis nulla imperdiet suscipit. Mauris ac magna vitae magna fermentum bibendum. Integer rhoncus, odio vel pharetra fermentum, dui leo faucibus lorem, a sollicitudin arcu velit a lectus.</p>
+  </div>
+</section>
+
+<section class="block block-d">
+  <div class="inner">
+    <h2>Section four</h2>
+    <p>Donec tincidunt, nisi in fringilla commodo, nibh lacus porta augue, sed pharetra ipsum risus ac nulla. Quisque id massa at libero efficitur porttitor. Nullam nec placerat metus. Integer pretium, magna at laoreet commodo, magna purus pretium nibh.</p>
+    <p>Praesent sagittis, augue ac pretium tincidunt, lectus nisi consectetur libero, at dignissim nulla ligula vitae ante.</p>
+  </div>
+</section>
+
+<script>
+(() => {
+  gsap.registerPlugin(ScrollTrigger, Observer);
+
+  const track = document.getElementById('track');
+  const panels = gsap.utils.toArray('#track .panel');
+  const dots = Array.from(document.querySelectorAll('#dots span'));
+  const COUNT = panels.length;
+
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const DURATION = reducedMotion ? 0 : 0.75;
+
+  let current = 0;
+  let animating = false;
+  let pinEngaged = false;
+
+  // === Lethargy-style wheel classifier ================================
+  // Inertia events from a trackpad flick have a recognisable signature:
+  //   - consistent direction (no sign flips)
+  //   - magnitudes that monotonically decay
+  //   - events arriving in a tight stream (< ~100ms gaps)
+  // A genuine new user gesture breaks at least one of those: it flips
+  // direction, or shows up as a magnitude spike, or arrives after a true
+  // quiet gap. classifyWheel() returns { accept, reason }.
+  const wheelHistory = [];
+  const HISTORY_SIZE = 8;
+  const QUIET_GAP_MS = 150;  // true-silence threshold for "fresh" events
+  const SPIKE_FACTOR = 1.6;  // mag > recentMax * this = fresh push
+  const MIN_MAG = 3;         // tiny events are ignored wholesale
+
+  let lastWheelTime = 0;
+
+  function resetWheelHistory(reason) {
+    wheelHistory.length = 0;
+    lastWheelTime = performance.now();
+    console.log(`[scroll-snap] wheel history reset (${reason})`);
+  }
+
+  function classifyWheel(deltaY) {
+    const now = performance.now();
+    const mag = Math.abs(deltaY);
+    const sign = Math.sign(deltaY);
+    const gap = lastWheelTime > 0 ? now - lastWheelTime : Infinity;
+    lastWheelTime = now;
+
+    const prev = wheelHistory[wheelHistory.length - 1];
+    wheelHistory.push({ delta: deltaY, time: now });
+    if (wheelHistory.length > HISTORY_SIZE) wheelHistory.shift();
+
+    if (mag < MIN_MAG) return { accept: false, reason: `tiny (|${deltaY.toFixed(1)}| < ${MIN_MAG})` };
+
+    if (gap >= QUIET_GAP_MS) {
+      return { accept: true, reason: `fresh (gap ${gap === Infinity ? '∞' : gap.toFixed(0) + 'ms'})` };
+    }
+    if (prev && Math.sign(prev.delta) !== 0 && Math.sign(prev.delta) !== sign) {
+      return { accept: true, reason: `direction flip` };
+    }
+    const recentMax = wheelHistory.slice(0, -1).reduce((m, e) => Math.max(m, Math.abs(e.delta)), 0);
+    if (recentMax > 0 && mag > recentMax * SPIKE_FACTOR) {
+      return { accept: true, reason: `magnitude spike (${mag.toFixed(0)} > ${recentMax.toFixed(0)} × ${SPIKE_FACTOR})` };
+    }
+    return { accept: false, reason: `inertia tail (mag ${mag.toFixed(0)}, recentMax ${recentMax.toFixed(0)}, gap ${gap.toFixed(0)}ms)` };
+  }
+
+  // === Panel rendering =================================================
+  function render() {
+    dots.forEach((d, i) => d.classList.toggle('active', i === current));
+  }
+  render();
+
+  function slideTo(index) {
+    if (index === current || animating) return;
+    const from = current;
+    const fromY = gsap.getProperty(track, 'yPercent');
+    const toY = -100 * index;
+    current = index;
+    animating = true;
+    console.log(`[scroll-snap] transition START: panel ${from + 1} → ${current + 1}  yPercent ${fromY} → ${toY}`);
+    render();
+    gsap.to(track, {
+      yPercent: toY,
+      duration: DURATION,
+      ease: 'power2.inOut',
+      overwrite: true,
+      onComplete: () => {
+        animating = false;
+        console.log(`[scroll-snap] transition END:   panel ${current + 1}`);
+      },
+    });
+  }
+
+  function advance(dir) {
+    if (animating) return true; // swallow — must not release mid-animation
+    const next = current + dir;
+    if (next < 0 || next >= COUNT) return false;
+    slideTo(next);
+    return true;
+  }
+
+  // === Scroll-lock observer (clamps scrollY while pinned) ==============
+  let scrollLockClamps = 0;
+  const scrollLock = ScrollTrigger.observe({
+    type: 'wheel,touch,scroll',
+    preventDefault: true,
+    allowClicks: true,
+    onEnable: self => {
+      self.savedScroll = self.scrollY();
+      scrollLockClamps = 0;
+      console.log(`[scroll-snap] scrollLock ENABLED  savedScroll=${self.savedScroll.toFixed(0)}`);
+    },
+    onDisable: () => {
+      console.log(`[scroll-snap] scrollLock DISABLED  clamps fired=${scrollLockClamps}`);
+    },
+    onChangeY: self => {
+      const attempted = self.scrollY();
+      self.scrollY(self.savedScroll);
+      scrollLockClamps++;
+      if (scrollLockClamps <= 3 || scrollLockClamps % 25 === 0) {
+        console.log(`[scroll-snap] scrollLock clamp #${scrollLockClamps}: ${attempted.toFixed(0)} → ${self.savedScroll.toFixed(0)}`);
+      }
+    },
+  });
+  scrollLock.disable();
+
+  // === Pin lifecycle ===================================================
+  const pinST = ScrollTrigger.create({
+    trigger: '#stickyOuter',
+    pin: true,
+    start: 'top top',
+    end: '+=100%',
+    onEnter: () => {
+      console.log(`[scroll-snap] pin ENTER (down)  scrollY=${window.scrollY.toFixed(0)}`);
+      current = 0;
+      gsap.set(track, { yPercent: 0 });
+      render();
+      pinEngaged = true;
+      resetWheelHistory('pin enter');
+      scrollLock.enable();
+    },
+    onEnterBack: () => {
+      console.log(`[scroll-snap] pin ENTER-BACK (up)  scrollY=${window.scrollY.toFixed(0)}`);
+      current = COUNT - 1;
+      gsap.set(track, { yPercent: -100 * current });
+      render();
+      pinEngaged = true;
+      resetWheelHistory('pin enter-back');
+      scrollLock.enable();
+    },
+    onLeave: () => {
+      console.log(`[scroll-snap] pin LEAVE (past end)  scrollY=${window.scrollY.toFixed(0)}`);
+      pinEngaged = false;
+      scrollLock.disable();
+    },
+    onLeaveBack: () => {
+      console.log(`[scroll-snap] pin LEAVE-BACK (past start)  scrollY=${window.scrollY.toFixed(0)}`);
+      pinEngaged = false;
+      scrollLock.disable();
+    },
+  });
+
+  function releasePin(dir) {
+    const targetY = dir > 0 ? pinST.end + 2 : pinST.start - 2;
+    console.log(`[scroll-snap] boundary release  dir=${dir > 0 ? 'down' : 'up'}  targetScrollY=${targetY.toFixed(0)}`);
+    pinEngaged = false;
+    scrollLock.disable();
+    window.scrollTo({ top: targetY, behavior: 'auto' });
+  }
+
+  // === Raw wheel listener — primary intent source =====================
+  // scrollLock handles preventDefault on wheels, so this listener is purely
+  // for reading deltas and classifying gestures.
+  window.addEventListener('wheel', (e) => {
+    if (!pinEngaged) return;
+    const decision = classifyWheel(e.deltaY);
+    if (!decision.accept) {
+      // Silent for inertia — too noisy otherwise. Log only the first few.
+      if (wheelHistory.length <= 3) {
+        console.log(`[scroll-snap] wheel ΔY=${e.deltaY.toFixed(1).padStart(6)} REJECT — ${decision.reason}`);
+      }
+      return;
+    }
+    console.log(`[scroll-snap] wheel ΔY=${e.deltaY.toFixed(1).padStart(6)} ACCEPT — ${decision.reason}`);
+    if (animating) return;
+    const dir = e.deltaY > 0 ? 1 : -1;
+    if (!advance(dir)) releasePin(dir);
+  }, { capture: true, passive: true });
+
+  // === Touch handling =================================================
+  // scrollLock's 'touch' type prevents native scrolling. We read start/end
+  // Y to decide direction and threshold. One touch = one gesture is
+  // inherent to the touchstart/touchend model — no classifier needed.
+  let touchStartY = null;
+  const TOUCH_THRESHOLD = 40;
+
+  window.addEventListener('touchstart', (e) => {
+    if (!pinEngaged) return;
+    touchStartY = e.touches[0].clientY;
+    console.log(`[scroll-snap] touch START  y=${touchStartY.toFixed(0)}`);
+  }, { passive: true });
+
+  window.addEventListener('touchend', (e) => {
+    if (!pinEngaged || touchStartY === null) return;
+    const dy = touchStartY - e.changedTouches[0].clientY;
+    touchStartY = null;
+    if (Math.abs(dy) < TOUCH_THRESHOLD) {
+      console.log(`[scroll-snap] touch END  Δy=${dy.toFixed(0)} — below threshold`);
+      return;
+    }
+    const dir = dy > 0 ? 1 : -1;
+    console.log(`[scroll-snap] touch END  Δy=${dy.toFixed(0)} → ${dir > 0 ? 'advance' : 'back'}`);
+    if (animating) return;
+    if (!advance(dir)) releasePin(dir);
+  }, { passive: true });
+
+  // === Keyboard =======================================================
+  window.addEventListener('keydown', (e) => {
+    if (!pinEngaged) return;
+    if (e.key === 'ArrowDown' || e.key === 'PageDown' || e.key === ' ') {
+      e.preventDefault();
+      if (!advance(1)) releasePin(1);
+    } else if (e.key === 'ArrowUp' || e.key === 'PageUp') {
+      e.preventDefault();
+      if (!advance(-1)) releasePin(-1);
+    }
+  });
+
+  window.addEventListener('resize', () => ScrollTrigger.refresh());
+})();
+</script>
+</body>
+</html>
